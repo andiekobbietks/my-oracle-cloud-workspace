@@ -31,7 +31,8 @@ def load_whitelist(path="config/allowed_shapes.json"):
 def git_changed_files(base_ref):
     # Fetch the named branch and diff against FETCH_HEAD. Passing origin/main
     # to `git fetch origin` is invalid because fetch expects the remote branch name.
-    subprocess.run(["git", "fetch", "origin", base_ref], check=True, stdout=subprocess.DEVNULL)
+    remote_branch = base_ref.removeprefix("origin/")
+    subprocess.run(["git", "fetch", "origin", remote_branch], check=True, stdout=subprocess.DEVNULL)
     cmd = ["git", "diff", "--name-only", "FETCH_HEAD...HEAD"]
     out = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
     return [line.strip() for line in out.stdout.splitlines() if line.strip()]
