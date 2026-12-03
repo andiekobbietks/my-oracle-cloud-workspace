@@ -16,6 +16,7 @@ Index (key docs)
 - `guide.md` — entry-level contributor guide and linking conventions.
 - `oci-explainer.md` — OCI-focused explanation and best practices.
 - `oci-bootstrap.mdx` — agent and bootstrap guidance for OCI provisioning.
+- `afj-fathom-mediacms-archive-plan.md` — AFJ Cardiff Fathom-to-MediaCMS archive architecture, OCI zero-spend gates, Elestio BYOVM constraints, Oracle Linux/LXD storage and snapshot runbook.
 - `key-rotation.md` / `key-rotation.mdx` — rotating long-lived credentials.
 - `relocate-file.mdx` / `relocate-safety-and-makefile-plan.md` — relocation SOPs and safety checks.
 - `smoke-test.md` / `smoke-test.mdx` — quick verification checks.
@@ -29,8 +30,8 @@ title: "OCI Bootstrap — Quick Reference"
 description: "How to run the OCI bootstrap agent and review plans."
 tags: [oci, agent, bootstrap]
 reviewers:
-	- alice@example.com
-	- platform-team@example.com
+  - alice@example.com
+  - platform-team@example.com
 ---
 ```
 
@@ -48,7 +49,7 @@ CI / testing guidance
 Recommended CI job names and checks
 - `docs/lint` — runs `markdownlint` and fails on rule violations.
 - `docs/links` — runs link-checker against built site or raw markdown.
-- `docs/spell` — runs spelling checks for contributor-facing docs.
+- `docs/spell` — runs spelling checks against contributor-facing docs.
 
 Agent / index updates
 - Keep `AGENTS.md` and `.github/agents/*` manifests synchronized with docs; add a link to `docs/README.md` so agents and maintainers can find authoring guidance.
