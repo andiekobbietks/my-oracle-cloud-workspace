@@ -77,6 +77,9 @@ def validate_plan(plan_path: Path, policy: dict, errors: list[str]) -> None:
             continue
         if not any(action in {"create", "update"} for action in actions):
             continue
+        if policy.get("deployment_enabled") is not True:
+            fail(f"{item.get('address', '<unknown>')}: all create/update actions are blocked while deployment_enabled=false", errors)
+            continue
         resource_type = item.get("type")
         address = item.get("address", "<unknown>")
         if resource_type not in allowed and resource_type != "oci_core_instance":
