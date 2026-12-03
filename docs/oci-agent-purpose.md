@@ -1,99 +1,44 @@
-# OCI Bootstrap Agent — Purpose and Rationale
+# OCI Bootstrap Agent — Purpose and Safety Boundary
 
-This document explains why the `oci-bootstrap` agent, related scripts, SKILLs,
-prebuild wizard, and CI workflow exist, what problems they solve, and how they
-fit together. It is written for engineers, reviewers, and maintainers.
+This repository currently operates in **read-only inventory and policy-validation mode**. The initial AKCloud OCI deployment is not authorised.
 
-Purpose (short)
----------------
-Provide a safe, repeatable, and auditable way to bootstrap minimal OCI
-environments (compartment, VCN, subnets, vault, optional compute) using the
-OCI CLI as a first step, with a clear migration path to Terraform + OCI
-Resource Manager and IAM federation for production.
+## Current operating mode
 
-Problems addressed
-------------------
-- Knowledge silos: captures exact steps and parameters so any engineer can run
-  the same bootstraps without tribal knowledge.
-- Risk of accidental change: defaults to `dry_run` and produces machine-readable
-  plans and human summaries rather than immediately mutating cloud resources.
-- Auditability: plan outputs (JSON) and CI artifacts provide an evidence trail
-  for what was intended and executed.
-- Security mistakes: enforces atomic writes of credentials, permission hardening,
-  and guidance to prefer vaults or federation instead of committing keys.
-- Cost control: quick inventory commands and Always‑Free checks avoid
-  accidentally provisioning costly resources.
+- The OCI bootstrap shell script is read-only. It lists selected resources and writes a local inventory report.
+- Passing `--apply` is deliberately rejected with a non-zero exit code.
+- GitHub Actions performs static policy validation only. It receives no OCI credentials and has no cloud deployment permissions.
+- Terraform source is checked against `policy/oci-zero-spend.json`.
+- Terraform plans must be validated separately with `scripts/validate-zero-spend.py --plan-json <plan.json>`.
+- No workflow, agent or script may provision, update or delete cloud resources under this policy.
 
-Components and responsibilities
--------------------------------
-- `docs/`: explains policies, SOPs, and the agent's purpose (this file).
-- `.github/skills/oci-bootstrap/SKILL.md`: machine-readable operational intent
-  and guidance for agents (inputs, outputs, dry_run semantics, do_not_edit_paths).
-- `.github/agents/oci-bootstrap.agent.md`: persona/manifest used by agents to
-  identify the bootstrap capability and its inputs/outputs.
-- `scripts/oci-bootstrap.sh`: lightweight CLI wrapper that performs idempotent
-  discovery and writes a plan (JSON) for review — never performs destructive
-  apply automatically.
-- `scripts/check-free-resources.sh`: quick audit to list Always‑Free resource
-  types in a compartment.
-- `.devcontainer/setup-oci.sh`: prebuild “wizard” that verifies secrets, installs
-  OCI CLI, writes credentials atomically, and runs a connectivity test.
-- `.github/workflows/oci-bootstrap-dryrun.yml`: CI job that runs the non-destructive
-  audits and emits artifacts; it is configured manual-only and concurrency-safe.
+## Why this boundary exists
 
-What the prebuild wizard does (detailed)
-----------------------------------------
-1. Detects whether `OCI_CONFIG_CONTENT` and `OCI_PRIVATE_KEY` secrets are set.
-   - If missing, it prints clear instructions and exits gracefully so the
-     Codespace can start and the operator can add secrets.
-2. Installs the OCI CLI (with retry) if not present.
-3. Writes credentials atomically to `$HOME/.oci` using a temp directory and
-   `mv` to avoid half-written files.
-4. Restricts file permissions (600) on the private key and config.
-5. Updates `key_file` paths inside the config to match the runtime user.
-6. Runs a minimal connectivity test (`oci os ns get`) and reports status.
+The tenancy is PAYG and the operator's hard requirement is £0.00 actual OCI expenditure. Budgets and notifications are detection mechanisms, not spending caps. Terraform checks, IAM restrictions and compartment quotas reduce risk but cannot create a universal guarantee that the tenancy will never incur a charge.
 
-Security posture and recommendations
-------------------------------------
-- Short term (what this repo uses): GitHub Actions secrets and Codespace
-  secrets. These are encrypted at rest but still represent long-lived tokens —
-  rotate regularly and keep minimal scopes.
-- Medium term (recommended): use OCI Resource Manager (ORM) and OIDC federation
-  so CI can authenticate without long-lived API keys.
-- Long term (enterprise): federate corporate IdP → map groups to OCI policies;
-  use short-lived tokens and centralize state in Terraform Cloud or ORM.
-- Never commit private keys or raw credentials to the repo; the prebuild wizard
-  enforces atomic writes and permissions to reduce accidental leaks.
+## Credentials
 
-Operational workflow (how to use)
---------------------------------
-1. Operator obtains one-time OCI API key and config in the OCI Console.
-2. Operator adds secrets to the repo (Actions secrets or Codespace secrets).
-3. Operator triggers the prebuild wizard (Codespace rebuild) or runs the
-   `scripts/check-free-resources.sh` locally to audit Always‑Free resources.
-4. Operator runs `scripts/oci-bootstrap.sh --compartment <ocid> --resources vcn,compute --dry-run`.
-5. Review the generated plan in `outputs/oci-bootstrap/plan-*.json` and open a
-   PR for discussion if changes are needed.
-6. After approvals, authorized operator runs the apply flow (subject to a
-   human `confirm_phrase` and policy gating) — this repository intentionally
-   prevents unattended destructive applies.
+Do not add OCI API keys, config files, private keys, or deployment secrets to GitHub Actions for this workflow. Existing Codespaces credentials, if configured, are not evidence of billing protection and must be audited separately. Never commit credentials.
 
-Next steps and migration path
------------------------------
-Short-term: continue improving SKILL docs and add smoke tests that validate
-created resources.  
-Medium-term (Phase 2): extract Terraform modules under `infra/oci/bootstrap/`,
-publish them as an ORM stack, and use GitHub Actions with OIDC to run ORM jobs
-without long-lived keys.  
-Long-term (Phase 3): establish IdP federation, map groups to OCI policies,
-implement automated key rotation and centralized state management (Terraform
-Cloud or ORM) for multi-client scale and compliance.
+## Required checks before any future deployment
 
-How to contribute
-------------------
-- Improve docs under `docs/` and update `AGENTS.md` index so retrieval-led
-  reasoning finds the right content.  
-- Add Terraform modules into `infra/` and provide a `terraform.zip` for ORM.
-- Implement smoke tests in `tests/` and wire them into a gated workflow.
+1. Verify the tenancy's live A1 entitlement and shared A1 usage in the London home region.
+2. Verify remaining boot/block-volume allowance and image licensing.
+3. Verify public IPv4, network egress, backup and storage charges for the exact design.
+4. Verify Elestio's live BYOVM price and included backup/management terms.
+5. Audit tenancy-wide resources, IAM policies, groups, keys, quotas and budget notifications.
+6. Review a saved Terraform plan with the fail-closed validator.
+7. Obtain explicit operator approval in a separate change.
+8. Keep deployment disabled until every required check is evidenced.
 
-Questions? File an issue or open a PR with suggested edits to this document.
+## Components
+
+- `policy/oci-zero-spend.json`: machine-readable initial deployment envelope.
+- `scripts/validate-zero-spend.py`: fail-closed source and Terraform-plan validator.
+- `scripts/oci-bootstrap.sh`: read-only inventory only; `--apply` is blocked.
+- `scripts/check-free-resources.sh`: informational inventory helper; it is not a billing audit and suppresses some CLI errors.
+- `.github/workflows/zero-spend-guard.yml`: credential-free repository validation.
+- `.github/workflows/oci-bootstrap-dryrun.yml`: existing manual inventory workflow; it does not provision resources.
+
+## Change control
+
+This governance branch does not create OCI resources, modify live IAM or billing settings, connect Elestio, or merge itself. Any future deployment capability requires a separate reviewed change and live account evidence.
