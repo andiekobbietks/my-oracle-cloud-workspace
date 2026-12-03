@@ -1,0 +1,43 @@
+{
+  "policy_version": "1.0.0",
+  "purpose": "Fail-closed guardrails for the initial AKCloud OCI BYOVM foundation.",
+  "region": "uk-london-1",
+  "deployment_enabled": false,
+  "require_explicit_human_approval": true,
+  "allowed_shapes": ["VM.Standard.A1.Flex"],
+  "limits": {
+    "compute_instances": 1,
+    "ocpus_per_instance": 2,
+    "memory_gb_per_instance": 4,
+    "boot_volume_gb_per_instance": 50,
+    "additional_block_volumes": 0,
+    "public_ipv4": 0,
+    "nat_gateways": 0,
+    "load_balancers": 0,
+    "instance_pools": 0,
+    "autonomous_databases": 0
+  },
+  "allowed_terraform_resource_types": [
+    "oci_core_vcn",
+    "oci_core_internet_gateway",
+    "oci_core_route_table"
+  ],
+  "denied_terraform_resource_types": [
+    "oci_core_nat_gateway",
+    "oci_core_public_ip",
+    "oci_core_public_ip_pool",
+    "oci_core_instance_pool",
+    "oci_core_instance_configuration",
+    "oci_core_volume",
+    "oci_file_storage_file_system",
+    "oci_file_storage_mount_target",
+    "oci_load_balancer",
+    "oci_database_autonomous_database"
+  ],
+  "notes": [
+    "This policy is a repository guardrail, not an OCI billing cap or an IAM deny policy.",
+    "The deployment is intentionally disabled until live PAYG entitlements, storage, image licensing, public IPv4, networking and Elestio pricing are verified.",
+    "A1 free compute allowance is shared across eligible A1 compute products in the tenancy; this repository cannot establish remaining tenancy-wide usage.",
+    "Unknown resource types and unknown plan values must fail closed."
+  ]
+}
