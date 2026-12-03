@@ -1,0 +1,36 @@
+name: Zero-Spend Guard
+
+on:
+  pull_request:
+    paths:
+      - "infra/oci/**"
+      - "config/allowed_shapes.json"
+      - "policy/**"
+      - "scripts/validate-zero-spend.py"
+      - ".github/workflows/zero-spend-guard.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "infra/oci/**"
+      - "config/allowed_shapes.json"
+      - "policy/**"
+      - "scripts/validate-zero-spend.py"
+      - ".github/workflows/zero-spend-guard.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zero-spend-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate zero-spend policy (no cloud access)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate repository policy
+        run: python3 scripts/validate-zero-spend.py --source-root .
