@@ -1,23 +1,18 @@
-# OCI Bootstrap — deep doc
+# OCI Bootstrap — read-only mode
 
-Details and implementation notes for the `oci-bootstrap` Skill, focused on Always Free-aware, idempotent provisioning.
+**Provisioning is disabled for the current PAYG zero-spend governance baseline.**
 
-Design goals
-------------
-- Idempotent: re-running produces no additional resources when not needed.
-- Safe defaults: minimal open networking, explicit tags, and audit logging.
-- Cost-aware: use Always Free resource types where practical for demos and tests.
+This skill is limited to:
+- Read-only OCI resource inventory.
+- Review of existing Terraform source and plan JSON.
+- Running `scripts/validate-zero-spend.py`.
 
-Always Free considerations
--------------------------
-- Prefer small VM shapes, block storage, and the OCI Always Free object storage in examples.
-- Warn when requested resources are not Always Free in the target region.
+It must not:
+- Run Terraform apply or destroy.
+- Execute OCI create, update, delete, resize, or scale commands.
+- Create compartments, VCNs, subnets, gateways, vaults, compute, storage, databases, public IPs, or load balancers.
+- Add OCI deployment credentials to GitHub Actions.
 
-Terraform vs CLI
------------------
-- Use Terraform for long-lived infra; use CLI for quick bootstraps in ephemeral dev environments.
+The historical `scripts/bootstrap-example.sh` is disabled because it previously performed immediate OCI create operations.
 
-CI usage
---------
-- Use service principals or automation users with least privilege to run bootstrap in CI.
-- Store any generated credentials in `vault-integration` managed secrets.
+Use `docs/zero-spend-governance.md` and `policy/oci-zero-spend.json` as the authoritative governance references. A successful static check is not a guarantee of zero OCI billing.

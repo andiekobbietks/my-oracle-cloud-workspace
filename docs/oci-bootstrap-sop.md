@@ -1,12 +1,14 @@
-# OCI Bootstrap SOP (Terraform -> Resource Manager evolution)
+# OCI Bootstrap SOP — Read-only mode
 
-This SOP outlines the recommended path from a CLI-based bootstrap to
-Terraform + OCI Resource Manager + IAM federation.
+**Provisioning is currently disabled.** This tenancy is PAYG and the operator's hard requirement is £0.00 actual OCI expenditure.
 
-1. Start with `scripts/oci-bootstrap.sh` for quick idempotent dry-run plans.
-2. When stabilized, extract Terraform modules into `infra/oci/bootstrap/`.
-3. Push Terraform source to a ZIP and create an OCI Resource Manager stack.
-4. Migrate CI to use OIDC and ORM for runs (no long-lived API keys).
-5. Replace developer API keys with federated IdP access and short-lived tokens.
+1. Use `scripts/oci-bootstrap.sh --dry-run` only for read-only inventory.
+2. The script rejects `--apply`.
+3. Do not execute `scripts/bootstrap-example.sh`; it is deliberately disabled because its historical version created a compartment and Object Storage bucket.
+4. Run `python3 scripts/validate-zero-spend.py --source-root .` to validate the repository policy.
+5. Validate any existing Terraform plan JSON before review. A passing repository check is not a billing guarantee.
+6. Do not use Terraform apply, OCI create/update/delete commands, or OCI Resource Manager apply jobs.
 
-See `docs/terraform-orm-sop.md` for Terraform examples and step-by-step commands.
+A future deployment requires a separate change that records live tenancy-wide A1 usage, boot/block storage allowance, image licensing, public IPv4 and egress pricing, backups, Elestio charges, IAM restrictions, and explicit operator approval.
+
+See `docs/zero-spend-governance.md` for the canonical policy and limitations.

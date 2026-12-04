@@ -5,8 +5,8 @@ Scan changed files against a whitelist of allowed OCI shapes.
 Usage:
   tools/check_shapes_pr.py [--base BASE_REF]
 
-Looks at files changed relative to BASE_REF (default: origin/main) and extracts
-occurrences of `shape` values in Terraform/JSON/CLI usages. Fails with exit
+Looks at files changed relative to BASE_REF (default: main) and extracts
+shape values only from infrastructure/configuration files, not validator source code or prose. Fails with exit
 code 1 if any disallowed shapes are found.
 """
 import argparse
@@ -29,15 +29,13 @@ def load_whitelist(path="config/allowed_shapes.json"):
 
 
 def git_changed_files(base_ref):
-    # Ensure base ref exists locally
-    try:
-        subprocess.run(["git", "fetch", "origin", base_ref], check=False, stdout=subprocess.DEVNULL)
-    except Exception:
-        pass
-    cmd = ["git", "diff", "--name-only", f"{base_ref}...HEAD"]
-    out = subprocess.run(cmd, check=False, stdout=subprocess.PIPE, text=True)
-    files = [l.strip() for l in out.stdout.splitlines() if l.strip()]
-    return files
+    # Fetch the named branch and diff against FETCH_HEAD. Passing origin/main
+    # to `git fetch origin` is invalid because fetch expects the remote branch name.
+    remote_branch = base_ref.removeprefix("origin/")
+    subprocess.run(["git", "fetch", "origin", remote_branch], check=True, stdout=subprocess.DEVNULL)
+    cmd = ["git", "diff", "--name-only", "FETCH_HEAD...HEAD"]
+    out = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
+    return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
 
 SHAPE_PATTERNS = [
@@ -58,7 +56,12 @@ def extract_shapes_from_text(text):
 
 def scan_files(file_list):
     shapes = {}
+    # This checker validates infrastructure inputs, not Python implementation
+    # text or Markdown explanations that may mention shape variables.
+    relevant_suffixes = {".tf", ".tfvars", ".json", ".sh"}
     for path in file_list:
+        if os.path.splitext(path)[1].lower() not in relevant_suffixes:
+            continue
         if not os.path.exists(path):
             continue
         try:
@@ -74,7 +77,7 @@ def scan_files(file_list):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="origin/main", help="Base ref to diff against")
+    ap.add_argument("--base", default="main", help="Remote base branch name to diff against")
     ap.add_argument("--whitelist", default="config/allowed_shapes.json")
     args = ap.parse_args()
 

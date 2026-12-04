@@ -1,29 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Simple OCI CLI wrapper for idempotent dry-run plans and basic reporting.
-# Usage: scripts/oci-bootstrap.sh --compartment COMP --resources vcn,subnet --dry-run
+# Read-only OCI inventory/report wrapper. This script never provisions resources.
+# Usage: scripts/oci-bootstrap.sh --compartment COMP --resources vcn,compute --dry-run
 
 TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
 OUT_DIR="outputs/oci-bootstrap"
 mkdir -p "$OUT_DIR"
 
-DRY_RUN=true
 COMPARTMENT=""
 RESOURCES=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dry-run) DRY_RUN=true; shift ;;
-    --apply) DRY_RUN=false; shift ;;
-    --compartment) COMPARTMENT="$2"; shift 2 ;;
-    --resources) RESOURCES="$2"; shift 2 ;;
-    --help) echo "Usage: $0 [--dry-run|--apply] --compartment OCID [--resources csv]"; exit 0 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
+    --dry-run) shift ;;
+    --apply)
+      echo "Blocked: this repository's OCI bootstrap script is read-only. No apply path is permitted." >&2
+      exit 4
+      ;;
+    --compartment)
+      [[ $# -ge 2 ]] || { echo "Error: --compartment requires an OCID" >&2; exit 2; }
+      COMPARTMENT="$2"
+      shift 2
+      ;;
+    --resources)
+      [[ $# -ge 2 ]] || { echo "Error: --resources requires a comma-separated list" >&2; exit 2; }
+      RESOURCES="$2"
+      shift 2
+      ;;
+    --help)
+      echo "Usage: $0 --dry-run --compartment OCID [--resources csv]"
+      echo "Read-only inventory only. --apply is deliberately blocked."
+      exit 0
+      ;;
+    *)
+      echo "Unknown arg: $1" >&2
+      exit 1
+      ;;
   esac
 done
 
-if [ -z "$COMPARTMENT" ]; then
+if [[ -z "$COMPARTMENT" ]]; then
   echo "Error: --compartment is required" >&2
   exit 2
 fi
@@ -33,78 +50,44 @@ if ! command -v oci >/dev/null 2>&1; then
   exit 3
 fi
 
-REPORT="$OUT_DIR/plan-$TIMESTAMP.json"
+REPORT="$OUT_DIR/inventory-$TIMESTAMP.json"
+python3 - "$REPORT" "$COMPARTMENT" "$RESOURCES" "$TIMESTAMP" <<'PY'
+import json, sys
+path, compartment, resources, timestamp = sys.argv[1:]
+payload = {
+    "timestamp": timestamp,
+    "compartment": compartment,
+    "mode": "read-only-inventory",
+    "requested_resources": [x.strip() for x in resources.split(",") if x.strip()],
+    "results": [],
+}
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, indent=2)
+PY
 
-echo "{\"timestamp\": \"$TIMESTAMP\", \"compartment\": \"$COMPARTMENT\", \"dry_run\": $DRY_RUN, \"resources\": [" > "$REPORT"
-
+echo "Read-only inventory report initialised: $REPORT"
 IFS=',' read -ra REQS <<< "$RESOURCES"
-FIRST=true
-for r in "${REQS[@]}"; do
-  r=$(echo "$r" | xargs)
-  [ -z "$r" ] && continue
-  if [ "$r" = "vcn" ]; then
-    COUNT=$(oci network vcn list --compartment-id "$COMPARTMENT" --query "data | length(@)" --raw-output 2>/dev/null || echo 0)
-    COUNT=${COUNT:-0}
-    if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-    echo "  {\"resource\": \"vcn\", \"existing\": $COUNT }" >> "$REPORT"
-  elif [ "$r" = "compute" ]; then
-    COUNT=$(oci compute instance list --compartment-id "$COMPARTMENT" --query "data | length(@)" --raw-output 2>/dev/null || echo 0)
-    COUNT=${COUNT:-0}
-    if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-    echo "  {\"resource\": \"compute\", \"existing\": $COUNT }" >> "$REPORT"
-  elif [ "$r" = "vault" ]; then
-    # Probe vaults with multiple fallbacks and robust parsing
-    VAULT_OUT=""
-    for CMD in \
-      "oci vault vault list --compartment-id \"$COMPARTMENT\" --query \"data | length(@)\" --raw-output" \
-      "oci kms management vault list --compartment-id \"$COMPARTMENT\" --query \"data | length(@)\" --raw-output" \
-      "oci vault list --compartment-id \"$COMPARTMENT\" --query \"data | length(@)\" --raw-output"; do
-      VAULT_OUT=$(eval $CMD 2>&1 || true)
-      # if numeric, accept
-      if [[ "$VAULT_OUT" =~ ^[0-9]+$ ]]; then
-        break
-      fi
-    done
-
-    if [[ "$VAULT_OUT" =~ ^[0-9]+$ ]]; then
-      COUNT=$VAULT_OUT
-      if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-      echo "  {\"resource\": \"vault\", \"existing\": $COUNT }" >> "$REPORT"
-    else
-      # Try JSON output + jq/python fallback to count items
-      JSON_OUT=$(oci kms management vault list --compartment-id "$COMPARTMENT" --output json 2>/dev/null || true)
-      if [ -n "$JSON_OUT" ]; then
-        if command -v jq >/dev/null 2>&1; then
-          COUNT=$(echo "$JSON_OUT" | jq '.data | length' 2>/dev/null || true)
-        else
-          COUNT=$(python3 -c 'import sys,json;print(len(json.load(sys.stdin).get("data",[])))' <<< "$JSON_OUT" 2>/dev/null || true)
-        fi
-      fi
-
-      if [[ "$COUNT" =~ ^[0-9]+$ ]]; then
-        if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-        echo "  {\"resource\": \"vault\", \"existing\": $COUNT }" >> "$REPORT"
-      else
-        # sanitize output for JSON (single-line, escape quotes)
-        SAN=$(echo "$VAULT_OUT" | tr '\n' ' ' | sed 's/"/\\"/g')
-        if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-        echo "  {\"resource\": \"vault\", \"note\": \"probe-failed: $SAN\" }" >> "$REPORT"
-      fi
-    fi
-  else
-    # generic discovery
-    if [ "$FIRST" = true ]; then FIRST=false; else echo "," >> "$REPORT"; fi
-    echo "  {\"resource\": \"$r\", \"note\": \"no-op discovery\" }" >> "$REPORT"
-  fi
+for resource in "${REQS[@]}"; do
+  resource=$(echo "$resource" | xargs)
+  [[ -z "$resource" ]] && continue
+  case "$resource" in
+    vcn)
+      oci network vcn list --compartment-id "$COMPARTMENT" --output table
+      ;;
+    compute)
+      oci compute instance list --compartment-id "$COMPARTMENT" --output table
+      ;;
+    boot-volumes)
+      oci bv boot-volume list --compartment-id "$COMPARTMENT" --output table
+      ;;
+    public-ips)
+      oci network public-ip list --compartment-id "$COMPARTMENT" --output table
+      ;;
+    *)
+      echo "Unknown inventory category '$resource'; refusing to guess a CLI command." >&2
+      exit 5
+      ;;
+  esac
 done
 
-echo "], \"notes\": \"Generated by scripts/oci-bootstrap.sh\" }" >> "$REPORT"
-
-echo "Plan written to $REPORT"
-
-if [ "$DRY_RUN" = false ]; then
-  echo "Apply requested. This script does NOT perform destructive applies automatically." >&2
-  echo "Open a PR or run with operator approval to make changes." >&2
-fi
-
-exit 0
+echo "Completed read-only inventory. No OCI create/update/delete command was executed."
